@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Roleta de bingo</title>
-<meta name="claude:search" content="Roleta de bingo de 75 pedras (B 1–15, I 16–30, N 31–45, G 46–60, O 61–75) que sorteia a próxima pedra sem repetir e mostra o número numa bola grande com a letra ao lado ("Letra: B"), em tons pastel lilás com temas claro, escuro, natalino claro e natalino escuro (bola de árvore vermelha, varal de luzes, azevinho e flocos de neve), todas as letras na mesma cor cinza e anúncio por voz masculina no formato "Letra B, Número 12", com escolha de voz, velocidade ajustável e botão para repetir. Um painel com as 75 pedras marca em verde as disponíveis e em vermelho as já sorteadas, com histórico, desfazer e zerar partida. Parece um globo de bingo de salão com painel de conferência, funciona offline e no celular.">
+<meta name="claude:search" content="Roleta de bingo de 75 pedras (B 1–15, I 16–30, N 31–45, G 46–60, O 61–75) que sorteia a próxima pedra sem repetir e mostra o número numa bola grande com a letra ao lado ("Letra: B"), em tons pastel lilás com temas claro, escuro, natalino claro e natalino escuro (bola de árvore vermelha, varal de luzes, azevinho e flocos de neve), todas as letras na mesma cor cinza e anúncio por voz gravada masculina ou feminina no formato "Letra B, Número 12", com escolha de voz, velocidade ajustável e botão para repetir. Um painel com as 75 pedras marca em verde as disponíveis e em vermelho as já sorteadas, com histórico, desfazer e zerar partida. Parece um globo de bingo de salão com painel de conferência, funciona offline e no celular.">
 <style>
 /* Tema claro (padrão): lilás pastel */
 :root{color-scheme:light;--bg:#f3eefb;--bg2:#ffffff;--soft:#e9e2f6;--ink:#2d2640;--mut:#6b6385;--acc:#ffbfae;--accd:#e5998a;--accink:#3a2430;--hi:#8a6fe0;--ok:#43a874;--no:#e05a6b;--gray:#9a9cab;--face:#ffffff;--shadow:#5b4a8a33}
@@ -211,13 +211,15 @@ dialog .btns .danger{background:var(--no);color:#fff}
 const L='BINGO',C=Array(5).fill('var(--gray)'),KEY='bingo75.v1';
 const $=i=>document.getElementById(i);
 const col=n=>Math.floor((n-1)/15);
-let st={drawn:[],voice:false},busy=false;
+let st={drawn:[],voice:true,voiceName:'rec:m',vv:2},busy=false;
 
 function save(){try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
 function load(d){
  let s=d&&Array.isArray(d.drawn)?d:null;
  if(!s){try{s=JSON.parse(localStorage.getItem(KEY))}catch(e){}}
- if(s&&Array.isArray(s.drawn))st={drawn:s.drawn.filter(n=>Number.isInteger(n)&&n>=1&&n<=75&&1),voice:!!s.voice,rate:[.8,.9,1].includes(s.rate)?s.rate:.9,voiceName:typeof s.voiceName==='string'?s.voiceName:''};
+ if(s&&Array.isArray(s.drawn))st={drawn:s.drawn.filter(n=>Number.isInteger(n)&&n>=1&&n<=75&&1),voice:!!s.voice,rate:[.8,.9,1].includes(s.rate)?s.rate:.9,voiceName:typeof s.voiceName==='string'?s.voiceName:'',vv:s.vv|0};
+ // Uma vez: passa todo mundo para a voz gravada masculina (nova padrão)
+ if(st.vv<2){st.voiceName='rec:m';st.vv=2}
  st.drawn=[...new Set(st.drawn)];
 }
 
@@ -288,17 +290,45 @@ function pickVoice(){
  const vs=ptVoices();
  return vs.find(v=>v.name===st.voiceName)||vs.find(v=>isMale(v)&&nat(v))||vs.find(isMale)||vs.find(nat)||vs[0]||null;
 }
+// Vozes gravadas (arquivos audio/m e audio/f): soam iguais em qualquer celular
+const REC=[['rec:m','♂ Masculina (gravada)'],['rec:f','♀ Feminina (gravada)']];
+const recKey=()=>(st.voiceName||'rec:m').startsWith('rec:')?(st.voiceName||'rec:m').slice(4):null;
 function fillVoices(){
- const vs=ptVoices(),s=$('vz'),cur=pickVoice();
- if(!vs.length){s.innerHTML='<option>Voz padrão do aparelho</option>';s.disabled=true;return}
- s.disabled=false;
+ const vs=ptVoices(),s=$('vz');
  const sorted=[...vs].sort((a,b)=>isMale(b)-isMale(a)||nat(b)-nat(a));
- s.innerHTML=sorted.map((v,i)=>`<option value="${i}">${(isMale(v)?'♂ ':'')+v.name.replace(/[<>&"]/g,'')}</option>`).join('');
- s._v=sorted;s.value=String(Math.max(0,sorted.indexOf(cur)));
+ s.innerHTML=REC.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')+
+  sorted.map((v,i)=>`<option value="${i}">${(isMale(v)?'♂ ':'')+v.name.replace(/[<>&"]/g,'')} (aparelho)</option>`).join('');
+ s._v=sorted;
+ const r=recKey();
+ s.value=r?'rec:'+r:String(Math.max(0,sorted.indexOf(pickVoice())));
 }
 try{speechSynthesis.onvoiceschanged=fillVoices}catch(e){}
+let actx=null,cur=null;const bufs={};
+function unlock(){
+ try{if(!actx)actx=new(window.AudioContext||window.webkitAudioContext)();if(actx.state!=='running')actx.resume()}catch(e){}
+}
+for(const ev of['pointerdown','keydown','touchend'])addEventListener(ev,unlock,{capture:true,passive:true});
+function clip(k,n){
+ const id=k+n;
+ if(!bufs[id])bufs[id]=fetch(`audio/${k}/${n}.mp3`).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()})
+  .then(a=>new Promise((ok,no)=>actx.decodeAudioData(a,ok,no))).catch(e=>{delete bufs[id];throw e});
+ return bufs[id];
+}
+function prefetch(n){const k=recKey();if(k&&actx)clip(k,n).catch(()=>{})}
 function speak(n,force){
  if(!st.voice&&!force)return;
+ const k=recKey();
+ if(k&&actx){
+  try{speechSynthesis.cancel()}catch(e){}
+  clip(k,n).then(b=>{
+   try{cur&&cur.stop()}catch(e){}
+   cur=actx.createBufferSource();cur.buffer=b;cur.playbackRate.value=(st.rate||.9)/.9;cur.connect(actx.destination);cur.start();
+  }).catch(()=>speakTTS(n));
+  return;
+ }
+ speakTTS(n);
+}
+function speakTTS(n){
  try{
   speechSynthesis.cancel();
   // Uma frase só, com exclamação na letra; tom alto e vibrante (pitch vai de 0 a 2).
@@ -315,6 +345,7 @@ function draw(){
  const pool=left();
  if(!pool.length){toast('Todas as 75 pedras já saíram');return}
  const pick=pool[rnd(pool.length)];
+ unlock();prefetch(pick);
  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const finish=()=>{
   busy=false;st.drawn.push(pick);save();
@@ -354,7 +385,11 @@ $('yes').addEventListener('click',doReset);
 $('no').addEventListener('click',()=>dlg.close());
 $('voice').addEventListener('change',e=>{st.voice=e.target.checked;save()});
 $('rate').addEventListener('change',e=>{st.rate=+e.target.value;save()});
-$('vz').addEventListener('change',e=>{const v=e.target._v?.[+e.target.value];if(v){st.voiceName=v.name;save();const n=st.drawn[st.drawn.length-1]||7;speak(n,true)}});
+$('vz').addEventListener('change',e=>{
+ const val=e.target.value,v=val.startsWith('rec:')?null:e.target._v?.[+val];
+ st.voiceName=v?v.name:val;save();unlock();
+ speak(st.drawn[st.drawn.length-1]||7,true);
+});
 $('again').addEventListener('click',()=>{const n=st.drawn[st.drawn.length-1];if(n)speak(n,true);else toast('Nenhuma pedra sorteada ainda')});
 $('board').addEventListener('click',e=>{
  const c=e.target.closest('.cell');if(!c||busy)return;
